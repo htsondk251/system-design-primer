@@ -1,6 +1,6 @@
 # Mô phỏng phỏng vấn: Thiết kế Twitter timeline và search
 
-**Trạng thái:** đã xong yêu cầu và ước lượng, đã xong thiết kế chức năng (API, service, dữ liệu, luồng, luồng riêng cho influencer), chưa giải quyết phi chức năng. Chưa xem lời giải trong `solutions/system_design/twitter/README.md` (xem sau khi tự thiết kế xong).
+**Trạng thái:** đã xong yêu cầu và ước lượng, đã xong thiết kế chức năng (API, service, dữ liệu, luồng, luồng riêng cho influencer). Vòng 2 đã chốt cursor, sorted set, lưu `tweet_id` kèm cache nội dung, Snowflake, giới hạn `influencer_tweets`. Còn mở: chi phí đường đọc (k, hot key), notification cho influencer, sharding. Chưa giải quyết phần phi chức năng còn lại. Chưa xem lời giải trong `solutions/system_design/twitter/README.md` (xem sau khi tự thiết kế xong).
 
 ## 1. Yêu cầu
 
@@ -130,6 +130,32 @@ Bản đầu có ba lỗi: đường đọc có ghi (read-modify-write gây race
   3. Đường đọc vẫn cần danh sách influencer mà user follow (hiện là query SQL theo `follower_id`), và số list cần đọc là k. Chưa ước lượng k, chưa tính số lệnh Redis/s ở 500.000 đọc/s, và `influencer_tweets` của influencer nổi tiếng là hot key.
   4. Chưa nói mục home timeline là tweet đầy đủ hay chỉ `tweet_id` (cần thêm bước lấy nội dung).
 - **Notification cho influencer:** "subscribe topic" chuyển bài toán fanout sang notification-service chứ không làm nó biến mất. Chưa rõ subscribe có khác follow không, tức là có opt-in không (xem câu hỏi vòng 2). Luồng user thường vẫn phụ thuộc timeline-service xong mới notify.
+
+### Vòng 2: ứng viên trả lời các điểm còn hở
+
+Quyết định của ứng viên:
+
+1. Cursor là `(created_at, tweet_id)`.
+2. Home timeline chuyển sang Redis sorted set, score theo `(created_at, tweet_id)`.
+3. Giả định mới: mỗi user follow trung bình 100 người, 0,1% là influencer. Ứng viên kết luận trung bình chỉ đọc 1 list `home_timeline_tweet` và 1 list `influencer_tweets`, mỗi list tối đa 20 phần tử (đủ cho k-way merge một page). Hot key: thêm cache để giảm tải DB.
+4. Mục home timeline chỉ lưu `tweet_id` (khoảng 8 byte): 100 triệu × 600 × 8 B = 480 GB. Thêm cache `tweet_id` → nội dung tweet. Lý do ứng viên đưa ra: trường hợp xấu 600 bản ghi không nằm trong RAM, đọc từ SATA SSD sẽ vượt 200 ms.
+5. Notification cho influencer: ứng viên hỏi lại bối cảnh (chưa trả lời).
+- (a) Sinh ID bằng Twitter Snowflake.
+- (b) Sharding: mới nghĩ tới shard theo `user_id`, tweet đi theo `user_id` của tác giả. Để sau.
+- (c) Giới hạn `influencer_tweets` ở 100 phần tử.
+
+Nhận xét của interviewer:
+
+- **Đạt:** (1), (a), (c) đúng hướng. Đọc tối đa 20 phần tử mỗi list là đúng. Lưu `tweet_id` thay vì tweet đầy đủ là đúng (giảm từ 60 TB xuống khoảng 0,5 TB dữ liệu thô).
+- **(1) và (a) chồng nhau:** Snowflake ID có 41 bit timestamp ở đầu nên đã sắp xếp được theo thời gian. Cursor chỉ cần `tweet_id`, không cần `created_at` riêng.
+- **(2) Score của sorted set là số thực 64 bit (double):** chỉ biểu diễn chính xác số nguyên tới 2^53. Không gộp được `(created_at, tweet_id)` vào một score, và Snowflake ID 64 bit cũng không vừa. Cách thường dùng: score = timestamp (ms), member = `tweet_id`. Các phần tử cùng score được Redis xếp theo thứ tự từ điển của member.
+- **(2) Dung lượng thực của sorted set:** sorted set trên 128 phần tử (mặc định) chuyển sang skiplist, mỗi phần tử tốn vài chục byte overhead chứ không phải 8 byte. 480 GB là dữ liệu thô, dung lượng thật có thể gấp nhiều lần. Cần ước lượng lại hoặc đo.
+- **(3) Giả định không nhất quán:** 100 triệu user × 100 followee = 10 tỷ quan hệ follow. 100.000 influencer, mỗi người ít nhất 1 triệu follower, cần ít nhất 100 tỷ quan hệ. Vậy các số liệu đang mâu thuẫn. Influencer chiếm phần lớn quan hệ follow (theo định nghĩa), nên tỷ lệ influencer trong danh sách followee của một user cao hơn nhiều so với 0,1%. k thực tế lớn hơn 1. Cần chốt lại số liệu, ước lượng k, rồi tính số lệnh Redis/s ở 500.000 đọc/s.
+- **(3) Vẫn chưa xử lý:** query SQL lấy danh sách influencer user đang follow trên mỗi lần đọc.
+- **(3) Hot key:** `influencer_tweets` đã nằm trong Redis. Vấn đề là một shard Redis bị dồn traffic của một key, không phải tải DB. "Cache để giảm tải DB" chưa giải quyết đúng chỗ.
+- **(4) Lý do cần cache chưa đúng:** mỗi page chỉ lấy 20 tweet chứ không phải 600. Đọc ngẫu nhiên trên SSD khoảng 0,1 ms/lần, 20 lần chỉ vài ms. Lý do thật là throughput: 500.000 đọc/s × 20 tweet = 10 triệu lượt tra tweet/s lúc cao điểm, DB không chịu nổi. Chưa ước lượng kích thước cache nội dung tweet. Nên dùng MGET để lấy 20 tweet trong một round trip.
+- **(4) và (b) phụ thuộc nhau:** nếu shard tweet theo `user_id`, cache miss chỉ có `tweet_id` thì không biết tweet nằm ở shard nào. Cần lưu kèm `author_id` hoặc chọn khóa shard khác.
+- **(c) Cần tính hệ quả:** 100 phần tử là khoảng 2 ngày (lúc cao điểm 50 tweet/ngày) tới 10 ngày (trung bình 10 tweet/ngày). User cuộn sâu (gần 600 mục) có thể đi quá phạm vi đó. Chưa nói khi đó thì đọc từ đâu. Bộ nhớ không phải vấn đề: 100.000 × 100 × 8 B = 80 MB.
 
 ## 4. Câu hỏi cần tự trả lời
 

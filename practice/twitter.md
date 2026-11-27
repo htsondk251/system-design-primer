@@ -1,6 +1,6 @@
 # Mô phỏng phỏng vấn: Thiết kế Twitter timeline và search
 
-**Trạng thái:** đã xong yêu cầu và ước lượng, đã xong thiết kế chức năng (API, service, dữ liệu, luồng, luồng riêng cho influencer). Vòng 2 đã chốt cursor, sorted set, lưu `tweet_id` kèm cache nội dung, Snowflake, giới hạn `influencer_tweets`. Còn mở: chi phí đường đọc (k, hot key), notification cho influencer, sharding. Chưa giải quyết phần phi chức năng còn lại. Chưa xem lời giải trong `solutions/system_design/twitter/README.md` (xem sau khi tự thiết kế xong).
+**Trạng thái:** đã xong yêu cầu và ước lượng, đã xong thiết kế chức năng (API, service, dữ liệu, luồng, luồng riêng cho influencer). Vòng 2 đã chốt cursor, sorted set, lưu `tweet_id` kèm cache nội dung, Snowflake, giới hạn `influencer_tweets`. Vòng 3 đã chốt notification influencer qua topic (FCM, opt-in), dung lượng sorted set 7,2 TB. Vòng 4 chốt lại số liệu follow (1.000 influencer, k khoảng 10), `device_tokens`, push cho user thường. Còn mở: số lệnh Redis/s, hot key, query SQL trên đường đọc, cache nội dung tweet, khoảng trống khi `influencer_tweets` hết phần tử, sharding và cache miss, lưu subscription và opt-in của user thường, email digest. Chưa giải quyết phần phi chức năng còn lại. Chưa xem lời giải trong `solutions/system_design/twitter/README.md` (xem sau khi tự thiết kế xong).
 
 ## 1. Yêu cầu
 
@@ -156,6 +156,61 @@ Nhận xét của interviewer:
 - **(4) Lý do cần cache chưa đúng:** mỗi page chỉ lấy 20 tweet chứ không phải 600. Đọc ngẫu nhiên trên SSD khoảng 0,1 ms/lần, 20 lần chỉ vài ms. Lý do thật là throughput: 500.000 đọc/s × 20 tweet = 10 triệu lượt tra tweet/s lúc cao điểm, DB không chịu nổi. Chưa ước lượng kích thước cache nội dung tweet. Nên dùng MGET để lấy 20 tweet trong một round trip.
 - **(4) và (b) phụ thuộc nhau:** nếu shard tweet theo `user_id`, cache miss chỉ có `tweet_id` thì không biết tweet nằm ở shard nào. Cần lưu kèm `author_id` hoặc chọn khóa shard khác.
 - **(c) Cần tính hệ quả:** 100 phần tử là khoảng 2 ngày (lúc cao điểm 50 tweet/ngày) tới 10 ngày (trung bình 10 tweet/ngày). User cuộn sâu (gần 600 mục) có thể đi quá phạm vi đó. Chưa nói khi đó thì đọc từ đâu. Bộ nhớ không phải vấn đề: 100.000 × 100 × 8 B = 80 MB.
+
+### Vòng 3
+
+Bối cảnh interviewer cung cấp về notification:
+
+- Follow chỉ làm tweet hiện trên home timeline, không tự gửi push cho từng tweet.
+- Muốn nhận push mỗi khi một người đăng tweet, user phải tự bật (opt-in, ví dụ bấm chuông) cho từng người. Số người bật ít hơn nhiều so với số follower, nhưng influencer lớn vẫn có thể có hàng trăm nghìn tới vài triệu người bật.
+- Email là bản tóm tắt định kỳ (digest), không gửi theo từng tweet, không cần real-time.
+- Push trễ vài giây tới vài chục giây là chấp nhận được.
+
+Quyết định của ứng viên:
+
+1. Notification cho influencer: follower đã opt-in subscribe vào một topic (ví dụ Firebase Cloud Messaging). Khi influencer đăng tweet, publish một notification lên topic, Firebase tự push tới các subscriber. Trễ vài chục giây, hoặc 100 đến 200 người trên 1 triệu không nhận được, là chấp nhận được. Opt-in giảm tải cho việc push.
+2. Ứng viên chưa hiểu vì sao số liệu follow mâu thuẫn (interviewer giải thích bên dưới).
+3. Ứng viên cho rằng 500.000 lượt đọc/s thường dồn vào một shard (một tweet viral), nên coi như toàn bộ đọc từ cache.
+4. Sorted set trên 128 phần tử dùng skiplist, mỗi phần tử khoảng 120 byte: 100 triệu × 600 × 120 B = 7,2 TB cho home timeline.
+5. User cuộn hết 600 tweet (30 page) là hiếm. Khi đó hiển thị "không còn bài mới".
+6. Ứng viên hỏi cụ thể vấn đề sharding và cache miss là gì (interviewer giải thích bên dưới).
+
+Interviewer giải thích:
+
+- **Mâu thuẫn số liệu follow:** tổng số quan hệ follow tính được theo hai cách và hai cách phải bằng nhau. Tính từ phía người follow: 100 triệu user × 100 followee = 10 tỷ quan hệ. Tính từ phía người được follow: riêng 100.000 influencer × ít nhất 1 triệu follower đã là 100 tỷ quan hệ, lớn hơn tổng. Không thể cùng đúng.
+- **Ảnh hưởng tới k:** số influencer trung bình một user follow = (số quan hệ trỏ tới influencer) / (số user). Với 100 tỷ quan hệ trỏ tới influencer: 100 tỷ / 100 triệu = 1.000 influencer mỗi user, lớn hơn cả 100 followee. Giả định "0,1% followee là influencer" (k khoảng 0,1) không đứng được. Influencer là người có nhiều follower nhất, nên họ chiếm tỷ lệ lớn trong danh sách followee của mỗi user. Phải chỉnh lại ít nhất một con số (ngưỡng influencer, số influencer, hoặc số followee trung bình) rồi tính lại k.
+- **Sharding và cache miss:** tweet shard theo `user_id` của tác giả, home timeline chỉ chứa `tweet_id`. Khi cache nội dung bị miss với một `tweet_id`, service phải tìm tweet trong DB, nhưng không biết shard nào chứa tweet. Shard được chọn theo `author_id`, mà `author_id` không suy ra được từ `tweet_id`. 10 bit machine id trong Snowflake là id của máy sinh ID, không phải shard chứa tweet. Nếu không có thêm thông tin, phải hỏi tất cả shard (scatter-gather). Ví dụ có 100 shard thì một lần miss thành 100 query, và ở lưu lượng cao điểm số query này nhân lên rất lớn.
+
+Nhận xét của interviewer:
+
+- **(1) Đạt:** dùng dịch vụ có sẵn để fanout notification là hợp lý, trade-off "best effort" phù hợp yêu cầu. Còn mở:
+  - Đồng bộ subscription: bật/tắt chuông, unfollow, user có nhiều thiết bị (mỗi thiết bị một token). Thông tin này lưu ở đâu, ai gọi subscribe/unsubscribe.
+  - FCM giới hạn số topic một app instance subscribe được (2.000 topic theo tài liệu FCM, cần kiểm tra lại).
+  - Chưa nói user thường dùng cơ chế nào. Luồng hiện tại vẫn notify sau khi timeline-service fanout xong, và vẫn chưa có luồng gửi email digest.
+- **(3) Chưa đúng:** 500.000 lượt đọc/s là tổng lượt đọc home timeline của mọi user lúc cao điểm, không phải lượt đọc một tweet. Các lượt đọc này trải trên nhiều shard theo `user_id`. Mọi dữ liệu đường đọc đã nằm trong Redis, nên "đọc từ cache" không giảm được gì. Câu hỏi là số lệnh Redis/s tổng cộng (500.000 × (1 sorted set + k list influencer + 1 MGET nội dung)), và tải dồn lên shard chứa key nóng (`influencer_tweets` của influencer lớn, nội dung của tweet viral). Một instance Redis chịu cỡ 100.000 lệnh/s. Vẫn chưa xử lý query SQL lấy danh sách influencer mà user follow trên mỗi lần đọc.
+- **(4) Đạt về số học:** 7,2 TB đúng theo giả định 120 B/phần tử. Chưa ước lượng kích thước cache nội dung tweet.
+- **(5) Chấp nhận** với trường hợp cuộn hết 600 mục. Nhưng vấn đề nằm ở chỗ khác: `influencer_tweets` giữ 100 phần tử, tức chỉ 2 đến 10 ngày, trong khi 600 mục của home timeline có thể trải dài hơn. Khi cursor cũ hơn phần tử cuối của `influencer_tweets` mà home timeline vẫn còn tweet, merge vẫn trả kết quả bình thường nhưng thiếu tweet của influencer trong khoảng thời gian đó. User không thấy "không còn bài mới" mà thấy timeline bị thiếu bài, không có thông báo gì. Cuộn ngược 2 ngày (influencer đăng 50 tweet/ngày) không hiếm.
+
+### Vòng 4
+
+Quyết định của ứng viên (chốt tạm, các mục còn lại xem sau):
+
+1. **Số liệu follow:** giữ ngưỡng influencer là 1 triệu follower, giảm số influencer từ 100.000 xuống 1.000 người. Kết luận: k khoảng 10 influencer mỗi user.
+2. **Notification:**
+   - User thường (ít follower): query danh sách follower, duyệt từng người và gửi push.
+   - Token thiết bị lưu trong bảng `device_tokens(user_id, token)`.
+   - Influencer: không lưu subscription phía hệ thống. Khi user bật/tắt chuông hoặc unfollow thì gọi subscribe/unsubscribe FCM topic.
+
+Nhận xét của interviewer:
+
+- **(1) Đạt về số học:** 1.000 × 1 triệu = 1 tỷ quan hệ trỏ tới influencer, nằm trong tổng 10 tỷ. Trung bình 1 tỷ / 100 triệu = 10 influencer mỗi user. Lưu ý: 1 triệu là ngưỡng dưới, nên 10 là cận dưới của k. Influencer có nhiều follower hơn ngưỡng sẽ làm k tăng. Với k = 10, mỗi lần đọc home timeline phải đọc 1 sorted set và khoảng 10 list `influencer_tweets`. Số lệnh Redis/s vẫn chưa tính (mục mở).
+- **(2) Mâu thuẫn với bối cảnh vòng 3:** follow không tự gửi push cho từng tweet, push chỉ gửi cho người đã bật chuông. Luồng user thường đang push cho mọi follower. Cần làm rõ: lấy danh sách người đã bật chuông của user thường từ đâu?
+- **(2) Không lưu subscription của influencer, còn các câu hỏi sau:**
+  - User đăng nhập trên thiết bị mới (token mới) thì subscribe lại những topic nào? Lấy danh sách đó từ đâu?
+  - App hiển thị trạng thái chuông (bật hay tắt) trên nhiều thiết bị bằng dữ liệu nào?
+  - Một user vượt ngưỡng 1 triệu follower (trở thành influencer) thì những người đã bật chuông với họ được chuyển sang topic như thế nào?
+  - Token hết hạn hoặc bị thu hồi thì `device_tokens` được dọn thế nào?
+- **(2) Chưa có luồng email digest.**
 
 ## 4. Câu hỏi cần tự trả lời
 

@@ -1,6 +1,6 @@
 # Mô phỏng phỏng vấn: Thiết kế Twitter timeline và search
 
-**Trạng thái:** đã xong yêu cầu và ước lượng, đã xong thiết kế chức năng (API, service, dữ liệu, luồng, luồng riêng cho influencer). Vòng 2 đã chốt cursor, sorted set, lưu `tweet_id` kèm cache nội dung, Snowflake, giới hạn `influencer_tweets`. Vòng 3 đã chốt notification influencer qua topic (FCM, opt-in), dung lượng sorted set 7,2 TB. Vòng 4 chốt lại số liệu follow (1.000 influencer, k khoảng 10), `device_tokens`, push cho user thường. Còn mở: số lệnh Redis/s, hot key, query SQL trên đường đọc, cache nội dung tweet, khoảng trống khi `influencer_tweets` hết phần tử, sharding và cache miss, lưu subscription và opt-in của user thường, email digest. Chưa giải quyết phần phi chức năng còn lại. Chưa xem lời giải trong `solutions/system_design/twitter/README.md` (xem sau khi tự thiết kế xong).
+**Trạng thái:** đã xong yêu cầu và ước lượng, đã xong thiết kế chức năng (API, service, dữ liệu, luồng, luồng riêng cho influencer). Vòng 2 đã chốt cursor, sorted set, lưu `tweet_id` kèm cache nội dung, Snowflake, giới hạn `influencer_tweets`. Vòng 3 đã chốt notification influencer qua topic (FCM, opt-in), dung lượng sorted set 7,2 TB. Vòng 4 chốt lại số liệu follow (1.000 influencer, k khoảng 10), `device_tokens`, push cho user thường. Còn mở: số lệnh Redis/s, hot key, query SQL trên đường đọc, cache nội dung tweet, khoảng trống khi `influencer_tweets` hết phần tử, sharding và cache miss, lưu subscription và opt-in của user thường, email digest. Vòng 5 tính số lệnh Redis/s, cache `influencer_tweets` ở RAM app, tăng `influencer_tweets` lên 600, thêm index cho query influencer. Vòng 6 (cuối) xử lý dung lượng Redis, MGET theo shard, cache danh sách influencer, `author_id`, bảng `subscribe`, kích thước Elasticsearch. **Đã kết thúc, đã xem lời giải** (`solutions/system_design/twitter/README.md`), xem mục 5.
 
 ## 1. Yêu cầu
 
@@ -212,6 +212,62 @@ Nhận xét của interviewer:
   - Token hết hạn hoặc bị thu hồi thì `device_tokens` được dọn thế nào?
 - **(2) Chưa có luồng email digest.**
 
+### Vòng 5 (ghi nhận, ứng viên sẽ quay lại tiếp)
+
+Quyết định của ứng viên:
+
+1. **Số lệnh Redis/s:** cao điểm 500.000 đọc/s, mỗi lần đọc 11 lệnh sorted set (1 `home_timeline_tweet` + k = 10 `influencer_tweets`) + 1 MGET = 12 lệnh, tổng 6 triệu lệnh/s. Cache `influencer_tweets` trong RAM của app server nên chỉ còn 1 lệnh sorted set + 1 MGET = 2 lệnh, tổng 1 triệu lệnh/s. Một instance chịu 100.000 lệnh/s, vậy cần 10 instance.
+2. **Khoảng trống `influencer_tweets`:** tăng giới hạn từ 100 lên 600 phần tử (bằng home timeline). Influencer đăng 50 tweet/ngày (cao điểm) vẫn phủ 12 ngày, tránh timeline bị "thủng".
+3. **Query influencer trên đường đọc:** thêm index `follow(follower_id, followee_id)` và partial index `user(id) WHERE is_influencer`.
+
+Nhận xét của interviewer (ghi lại để xử lý khi quay lại):
+
+- **(1) Số học đúng**, và ý tưởng cache `influencer_tweets` trong RAM app là đúng hướng. Dữ liệu chỉ 1.000 influencer × 600 × 8 B = khoảng 4,8 MB, mỗi app server giữ được toàn bộ. Việc này cũng gỡ hot key `influencer_tweets` khỏi Redis. Còn hở:
+  - Cache local cần chốt cách làm mới: TTL ngắn hay nghe queue tweet mới. Staleness vài giây chấp nhận được theo yêu cầu nhất quán.
+  - 10 instance là vừa đủ 100% ở cao điểm, không có dư. Cần chừa headroom (ví dụ chạy 50 đến 70% công suất) và replica cho failover.
+  - Số instance bị quyết định bởi bộ nhớ chứ không phải throughput: sorted set home timeline 7,2 TB chia 10 instance là 720 GB mỗi instance, không thực tế. Với instance khoảng 64 GB thì cần hàng trăm instance, khi đó throughput dư rất nhiều. Cần tính lại theo dung lượng.
+  - MGET trên Redis Cluster chỉ chạy được khi các key cùng slot. Các `tweet_id` nằm ở nhiều slot nên phải tách thành nhiều MGET theo shard (hoặc dùng hash tag), số lệnh thực tế lớn hơn 1 mỗi request. Nội dung tweet viral vẫn là hot key (có thể thêm local cache tương tự).
+- **(2) Đạt.** 600 / 50 = 12 ngày. Bộ nhớ không đáng kể. Cần nhớ cạnh tranh khác: `home_timeline_tweet` chỉ chứa tweet của user thường nên thời gian phủ của 600 mục này khác với 12 ngày của influencer, không còn "thủng" ở phía influencer nhưng cần kiểm tra phía còn lại.
+- **(3) Index đúng hướng nhưng chưa giải quyết bài toán số lượng query:**
+  - `follow(follower_id, followee_id)` là covering index và thay thế index `(follower_id)` cũ (index cũ thành thừa). Query cần có điều kiện `is_influencer` viết trực tiếp (literal) thì planner mới dùng được partial index.
+  - Partial index chỉ có khoảng 1.000 dòng, nhỏ. Có thể bỏ luôn và giữ tập 1.000 influencer id trong RAM app.
+  - Nhưng index chỉ làm mỗi query nhanh hơn, không giảm số query: cao điểm vẫn khoảng 500.000 query SQL/s trên đường đọc. Danh sách influencer mà mỗi user follow ít thay đổi, nên cần cache theo `user_id` (có invalidate khi follow/unfollow) hoặc chuyển ra khỏi SQL. Phương án này cộng thêm lệnh cache vào tổng số lệnh ở (1).
+
+Việc còn lại của vòng 5: tính lại số instance theo dung lượng, xử lý MGET theo shard, cache danh sách influencer của user, headroom và replica.
+
+### Vòng 6 (vòng cuối)
+
+Quyết định của ứng viên:
+
+1. Tăng `zset-max-listpack-entries` lên 600 để sorted set home timeline giữ dạng listpack (8 byte/phần tử thay vì 120 byte). Dung lượng 480 GB, cần 8 instance.
+2. Số lệnh Redis tăng thêm 25% (do tách MGET theo shard): 1,25 triệu lệnh/s, cần 13 instance. Cache `influencer_tweets` ở RAM app, làm mới sau 1 đến 2 giây hoặc khi có tweet mới.
+3. (Gộp vào 2.)
+4. Cache danh sách influencer mà user follow, theo `user_id`, sau lần query đầu. Khoảng 8 GB.
+5. Lưu kèm `author_id`.
+6. Bảng `subscribe(user_id, token_device, topic, followee_id)`. Khi followee thành influencer, subscribe toàn bộ follower vào topic mới trên FCM.
+8. Elasticsearch chỉ index `content`, `tweet_id`, `author_id`, tách index theo ngày. 350 byte/tweet, 175 GB/ngày, 5 shard, mỗi shard 35 GB.
+
+Nhận xét của interviewer:
+
+- **(1) Hướng đúng, nhưng diễn đạt và số liệu cần sửa.**
+  - Ứng viên muốn giữ listpack chứ không phải skiplist. Tăng ngưỡng lên 600 là cách làm thật, đổi lại thao tác listpack là O(n) (ZADD phải dịch bộ nhớ), cần đo CPU.
+  - 8 byte/phần tử là cận dưới. Listpack còn lưu score và header từng entry, thực tế khoảng 15 đến 25 byte, tức khoảng 1 đến 1,5 TB chứ không phải 480 GB. Cần đo bằng `MEMORY USAGE`.
+  - Chỉ giữ home timeline cho user hoạt động (như lời giải) giảm thêm dung lượng, ứng viên chưa dùng.
+- **(2) Hệ số 25% chưa có căn cứ.** 20 `tweet_id` rải trên N shard cho ra khoảng 10 MGET mỗi request với N = 13, không phải 1,25. Tổng khoảng 6 triệu lệnh/s, không phải 1,25 triệu. Chưa có headroom (13 instance = 100% công suất) và replica. Vì vậy con số 13 instance chưa tin được. Chưa ước lượng kích thước cache nội dung tweet. Cache `influencer_tweets` làm mới 1 đến 2 giây là chấp nhận được.
+- **(4) Số học 8 GB là dữ liệu thô** (100 triệu × 10 × 8 B). Cấu trúc Redis thật (set/hash mỗi key) tốn gấp vài lần. Chưa nói invalidate khi follow, unfollow, hoặc khi một user thành influencer, và chưa tính lệnh đọc cache này vào tổng số lệnh.
+- **(5) Đúng hướng nhưng chưa nói lưu ở đâu.** Nếu nhét vào member của sorted set thì dung lượng (1) tăng gấp đôi. Cách khác (lời giải thường dùng): nhúng shard id vào `tweet_id`, hoặc cache nội dung key theo `tweet_id` kèm shard.
+- **(6) Hợp lý nhưng còn hở.**
+  - `topic` suy ra được từ `followee_id`, cột thừa.
+  - "Toàn bộ follower" sai: chỉ những dòng đã opt-in (có trong bảng `subscribe`) mới được chuyển sang topic mới. Subscribe hàng triệu token vào FCM cần làm bất đồng bộ qua queue, có rate limit.
+  - Thiết bị mới đọc bảng theo `user_id` để subscribe lại, hợp lý. Dọn token hết hạn và email digest vẫn chưa có.
+- **(8) Số học đúng (500 triệu × 350 B = 175 GB/ngày), nhưng chưa đủ.**
+  - Chưa tính overhead của inverted index và replica (nhân đôi khi có 1 replica).
+  - Chưa nói giữ bao lâu: 5 năm là khoảng 315 TB, chưa kể replica. Thực tế chỉ giữ index nóng gần đây, phần cũ chuyển tier lạnh hoặc bỏ.
+  - `created_at` được tính vào kích thước nhưng không nằm trong danh sách field index, trong khi cần để sắp xếp và lọc theo khoảng thời gian.
+  - 20.000 search/s cao điểm, mỗi query scatter-gather tới mọi shard của mọi index ngày trong khoảng tìm, nên cần giới hạn khoảng thời gian, tìm index mới nhất trước. Chưa nói ranking.
+  - Độ trễ index dưới 1 phút: cần nói `refresh_interval` và bulk indexing từ queue.
+- **Chưa đụng tới:** đường ghi 30.000 tweet/s (shard DB tweet, tải Debezium), read-your-writes cho tác giả, node cache/DB chết (replica, failover, trả timeline cũ), rebuild home timeline cho user không hoạt động, email digest.
+
 ## 4. Câu hỏi cần tự trả lời
 
 - Search index xây thế nào (inverted index), cập nhật gần real-time ra sao?
@@ -220,4 +276,17 @@ Nhận xét của interviewer:
 
 ## 5. Chấm điểm
 
-(Điền sau khi xong, so sánh với lời giải.)
+**Đã xong 6 vòng.** Lời giải đã được xem sau vòng 6.
+
+**Điểm mạnh**
+- Phát hiện đúng hướng hybrid fanout cho influencer (push cho user thường, merge khi đọc cho influencer).
+- Sửa được các lỗi đường đọc có ghi, cursor, cấu trúc sorted set.
+- Tính số học cẩn thận, chịu sửa số liệu khi bị chỉ ra mâu thuẫn.
+- Ý tưởng cache `influencer_tweets` trong RAM app và index cho `follow` là tốt.
+
+**Điểm cần cải thiện**
+- Ước lượng hay dừng ở dữ liệu thô, bỏ qua overhead, headroom và replica (nhắc nhiều lần).
+- Hệ số "cộng thêm 25%" không có căn cứ, nên tính từ cấu trúc truy cập.
+- Bỏ sót phần phi chức năng: ghi 30.000 tweet/s, failure của node, read-your-writes, email digest.
+- Chưa làm việc "chỉ giữ home timeline của user hoạt động".
+- Phần search chưa có replica, retention, ranking, độ trễ index.

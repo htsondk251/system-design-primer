@@ -166,9 +166,11 @@ Giả định xuyên suốt: 1.024 logical shard, `shard_map[277] = db-069`.
 4. Gọi `db-069`: lấy `nextval` của sequence để sinh `tweet_id = 901775360001134597`, rồi `INSERT INTO tweet`. Transaction commit rồi **trả ack kèm `tweet_id`** (p99 dưới 500 ms). Mọi thứ phía sau chạy bất đồng bộ.
 5. Debezium đọc log của `db-069`, publish lên Kafka topic `tweets` (partition theo `author_id`, nên các tweet của cùng tác giả vào cùng partition, giữ thứ tự).
 6. **timeline-service** (consumer group) xử lý:
-   - Tra `is_influencer` (cache trong RAM, lấy từ user-service). **User thường**: gọi `follow_by_followee` lấy danh sách follower theo từng trang (chia theo batch), mỗi batch gửi cho một pool worker. Với mỗi follower chạy một script Lua: `if EXISTS home:{f} then ZADD home:{f} ts tweet_id; ZREMRANGEBYRANK home:{f} 0 -601 end` (nhóm theo node Redis và pipeline). Gồm cả tác giả để **tác giả thấy tweet ngay (read-your-writes)**.
-   - **Influencer**: không fanout. `ZADD influencer_tweets:{id}` và publish lên topic `influencer_tweets` để app server làm mới cache RAM. Cũng thêm vào home timeline của chính influencer.
-   - Chỉ ghi vào `home:{f}` nếu key tồn tại (user đang hoạt động, đã dựng timeline). Nếu không có key thì bỏ qua, xem mục 5.4.
+   - **Bước đầu tiên, trước khi duyệt danh sách follower: ghi vào `home:{author}`** (cho cả user thường lẫn influencer) để **tác giả thấy tweet của mình sớm nhất có thể (read-your-writes)**. Đây là một lần ghi duy nhất nên chỉ mất vài giây sau khi nhận message, không phụ thuộc số follower. Nếu để tác giả nằm lẫn trong các batch follower thì có thể bị xử lý ở batch cuối, trễ vài chục giây đến vài phút với tác giả gần ngưỡng influencer.
+   - Tra `is_influencer` (cache trong RAM, lấy từ user-service). **User thường**: gọi `follow_by_followee` lấy danh sách follower theo từng trang (chia theo batch), mỗi batch gửi cho một pool worker. Với mỗi follower `f` chạy một script Lua ghi vào sorted set `home:{f}` (member là `tweet_id`, score là `ts`): `if EXISTS home:{f} then ZADD home:{f} ts tweet_id; ZREMRANGEBYRANK home:{f} 0 -601 end` (nhóm theo node Redis và pipeline). Script này ghi vào timeline của **từng follower**, không phải của tác giả.
+   - **Influencer**: không fanout. `ZADD influencer_tweets:{id}` và publish lên topic `influencer_tweets` để app server làm mới cache RAM. Tweet cũng được ghi vào `home:{author}` ở bước đầu tiên ở trên, vì lúc đọc (mục 5.2) chỉ merge `influencer_tweets` của các influencer mà user **follow**, mà influencer không follow chính mình.
+   - Mọi lần ghi `home:{...}` (kể cả của tác giả) đều chỉ thực hiện nếu key tồn tại (user đang hoạt động, đã dựng timeline). Không ghi vô điều kiện, vì tạo key chỉ có tweet mới sẽ cho ra timeline không đầy đủ mà trông như hợp lệ. Nếu không có key thì bỏ qua, xem mục 5.4.
+   - **Cầu nối cho read-your-writes:** (1) ack ở bước 4 đã trả `tweet_id`, client có thể chèn tweet vào UI ngay, không cần chờ timeline; (2) nếu `home:{author}` chưa có hoặc đã mất, lúc đọc merge thêm tweet gần đây của chính tác giả từ SQL (mục 8).
 7. **search-service** nhận cùng message, gom batch rồi bulk index vào Elasticsearch (mục 5.3).
 8. **notification-service** gửi push (mục 7).
 
@@ -219,7 +221,7 @@ Request: `GET /api/v1/home_timeline?cursor=901775360001134597` (cursor là `twee
 
 **Luồng dựng lại khi `EXISTS home:u` là false:**
 1. Lấy khóa `SET build:{u} NX EX 30` để chỉ một request dựng cho cùng user (các request khác chờ hoặc nhận bản rút gọn).
-2. Lấy danh sách followee của u từ `follow_by_follower` (không gồm influencer, vì influencer đi theo `influencer_tweets`).
+2. Lấy danh sách followee của u từ `follow_by_follower` (không gồm influencer, vì influencer đi theo `influencer_tweets`). **Thêm chính `u` vào danh sách** để tweet của user có trong bản dựng lại. `follow_by_follower` không chứa chính user, nên nếu thiếu bước này thì user sẽ không thấy tweet của mình sau khi key bị mất hoặc hết TTL (và nếu `u` là influencer thì tweet của họ cũng không có nguồn nào khác, vì họ không follow chính mình).
 3. Gom followee theo logical shard (cùng shard thì cùng 1 query), query song song `SELECT id FROM tweet WHERE author_id IN (...) AND id > :min_id ORDER BY id DESC`, giới hạn mỗi tác giả một số tweet gần nhất. Với 100 followee rải trên khoảng 80 DB, truy vấn song song vài ms mỗi DB.
 4. Merge, lấy 600 tweet mới nhất, `ZADD` vào `home:{u}` (pipeline), đặt TTL.
 5. **Race với fanout trong lúc dựng:** fanout bỏ qua user này vì key chưa có. Giải quyết: sau bước 4, lặp lại truy vấn cho các tweet có `id > snapshot_id` (id mốc lúc bắt đầu dựng) rồi `ZADD` bổ sung. `ZADD` idempotent nên không trùng.

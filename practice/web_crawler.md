@@ -1,6 +1,6 @@
 # Mô phỏng phỏng vấn: Thiết kế web crawler
 
-**Trạng thái:** đã giao đề bài, đã trả lời lượt câu hỏi làm rõ đầu tiên (title, snippet, search, tần suất crawl, phân bố search, latency). Chờ ứng viên hỏi thêm hoặc ước lượng. Chưa xem lời giải trong `solutions/system_design/web_crawler/README.md` (xem sau khi tự thiết kế xong).
+**Trạng thái:** đã giao đề bài, đã trả lời các câu hỏi làm rõ (title, snippet, search, tần suất crawl, phân bố search chi tiết, latency, các loại thay đổi của trang và URL). Ứng viên đang trình bày thiết kế lần lượt (đã ghi nhận phần 1; chưa nhận xét cho đến khi ứng viên yêu cầu hoặc kết thúc phần trình bày). Chưa xem lời giải trong `solutions/system_design/web_crawler/README.md` (xem sau khi tự thiết kế xong).
 
 ## 1. Yêu cầu
 
@@ -74,6 +74,63 @@ Vòng lặp vô hạn: trang A link tới B, B link lại A. Nếu crawler khôn
 | Phân bố search | Khoảng 1 triệu câu search phổ biến nhất chiếm 50% lượt search. Khoảng 20% lượt search là câu chưa từng gặp |
 | Latency search | p99 dưới 200 ms, tính phía server |
 
+### Phân bố lượt search, làm rõ thêm (100 tỷ/tháng)
+
+| Góc nhìn | Phân bố |
+|---|---|
+| Theo câu search | Long tail. Khoảng 1 triệu câu phổ biến nhất chiếm 50% lượt. Khoảng 30% là các câu lặp lại nhưng ít phổ biến. Khoảng 20% là câu chưa từng gặp |
+| Theo thời gian | Theo giờ trong ngày. Giờ cao điểm khoảng 3 lần trung bình. Tính tròn 30 ngày/tháng |
+| Đột biến | Khi có sự kiện nóng, một câu search có thể lọt vào top trong vài phút (trending) |
+| Số từ mỗi câu | Trung bình 2–3 từ, tối đa 10 từ |
+| Theo từ trong index | Rất lệch. Từ thông dụng (ví dụ "là", "và", "the") có trong phần lớn các trang. Từ hiếm chỉ có ở vài trang |
+| Theo trang kết quả | Khoảng 90% lượt search chỉ xem trang kết quả đầu tiên (10 kết quả đầu) |
+
+### "Trang thay đổi" gồm những gì, làm rõ thêm
+
+**Thế nào là thay đổi (dùng để điều chỉnh tần suất crawl lại):**
+
+- Chỉ tính thay đổi ở nội dung chính, tức phần dùng cho index, title và snippet.
+- Thay đổi chỉ ở phần phụ thì không tính: quảng cáo, giờ hiện tại, bộ đếm lượt xem, gợi ý bài viết. Cách nhận ra thay đổi thật là việc của ứng viên.
+- Số liệu quan sát được:
+
+| Mức độ thay đổi | Tỷ lệ trang |
+|---|---|
+| Đổi ít nhất 1 lần/ngày (tin tức, trang chủ lớn) | khoảng 10% |
+| Đổi trong vòng 1 tuần | khoảng 30% |
+| Gần như không đổi trong cả tháng | khoảng 60% |
+
+- Tổng lượt crawl vẫn giữ khoảng 4 tỷ/tháng. Điều chỉnh tần suất chỉ phân bổ lại số lượt này, không tăng tổng.
+
+**Các trường hợp về link và URL:**
+
+| Trường hợp | Hành vi cần đạt |
+|---|---|
+| Trang có thêm link mới | Đưa link mới vào danh sách cần crawl (như đã mô tả) |
+| Link cũ bị xóa khỏi trang | Trang đích không bị ảnh hưởng. Nó vẫn tồn tại độc lập và vẫn được crawl theo lịch riêng |
+| 404 / 410 (trang bị xóa) | Loại khỏi kết quả search ngay sau lần crawl phát hiện ra |
+| 301 / 308 (redirect vĩnh viễn) | URL đích là trang chính thức. Không để cả URL cũ lẫn URL mới cùng xuất hiện trong kết quả |
+| 302 / 307 (redirect tạm thời) | Giữ URL gốc là trang chính thức |
+| Lỗi tạm thời (5xx, timeout, lỗi DNS) | Giữ bản cũ trong index và thử lại sau. Nếu lỗi kéo dài liên tục hơn 7 ngày thì loại khỏi kết quả search |
+| Nhiều URL cùng một nội dung (tham số tracking `utm_*`, session id, thứ tự tham số khác nhau, http/https, có hoặc không `www`, dấu `/` cuối, `#fragment`) | Không crawl và index trùng lặp. Kết quả search không hiển thị trùng |
+| Nội dung trùng hoặc gần trùng giữa các site khác nhau (mirror, bản sao, bản in) | Khoảng 30% trang thuộc loại này. Kết quả search không hiển thị trùng |
+| Site sinh URL vô hạn (lịch có link "tháng sau" mãi mãi, các tổ hợp bộ lọc) | Đây là một dạng bẫy, thuộc yêu cầu "không rơi vào vòng lặp vô hạn" |
+
 ## 2. Ước lượng
 
 (ứng viên điền)
+
+## 3. Thiết kế (ứng viên trình bày)
+
+### Phần 1: Cấu trúc API, phân loại link và phát hiện thay đổi nội dung
+
+- **Cấu trúc tổng quan:**
+  - 1 job chạy nền thực hiện crawl danh sách link cần crawl.
+  - 1 API search.
+- **Phân loại danh sách link cần crawl:**
+  - Chia thành 2 list:
+    - List **phổ biến**: crawl 1 lần/ngày.
+    - List **thông thường**: crawl 1 lần/tuần.
+  - 1 tỷ link ban đầu: phân chia dựa vào độ phổ biến có sẵn.
+  - Link mới phát hiện: trước hết đưa vào list **phổ biến** (crawl hàng ngày); nếu sau 1 ngày không có cập nhật thì đẩy xuống list **thông thường**.
+- **Phát hiện thay đổi nội dung trang web:**
+  - Hash nội dung trang web bằng MD5 (thuật toán hash đơn giản chỉ để so sánh, không cần bảo mật) và so sánh mã hash ở mỗi lần crawl.

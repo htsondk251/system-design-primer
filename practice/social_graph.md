@@ -1,6 +1,6 @@
 # Mô phỏng phỏng vấn: Thiết kế cấu trúc dữ liệu cho mạng xã hội
 
-**Trạng thái:** đã giao đề bài. Bỏ qua cả nhóm K (làm rõ yêu cầu, ước lượng, API và sơ đồ khung, ghép và rà soát): interviewer chốt sẵn yêu cầu (mục 1) và ước lượng (mục 2). Đang ở bước 1 (A6, quan hệ giữa user): chờ ứng viên trình bày. Chưa xem lời giải trong `solutions/system_design/social_graph/README.md` (xem sau khi tự thiết kế xong).
+**Trạng thái:** đã giao đề bài. Bỏ qua cả nhóm K (làm rõ yêu cầu, ước lượng, API và sơ đồ khung, ghép và rà soát): interviewer chốt sẵn yêu cầu (mục 1) và ước lượng (mục 2). Đang ở bước 1 (A6, quan hệ giữa user): đã qua hai vòng hỏi sâu, đang chờ ứng viên trả lời vòng 3 (mục 3.1). Chưa xem lời giải trong `solutions/system_design/social_graph/README.md` (xem sau khi tự thiết kế xong).
 
 Bài này giải theo các vấn đề nhỏ trong [breakdown/06-social-graph.md](breakdown/06-social-graph.md). Câu hỏi và tiêu chí "xong khi" của mỗi mã chung (A, B, D) nằm trong [breakdown/README.md](breakdown/README.md#danh-mục-vấn-đề-chung).
 
@@ -51,6 +51,7 @@ Bài này giải theo các vấn đề nhỏ trong [breakdown/06-social-graph.md
 | Kết quả tìm | Trả về **một** đường ngắn nhất bất kỳ (không cần tất cả), dạng danh sách user từ người tìm tới người được tìm, mỗi phần tử gồm `user_id` và tên |
 | Không có đường nối | Trả về "không có đường nối" |
 | Kết bạn / hủy bạn | Do service khác xử lý. Hệ thống này nhận các thay đổi đó để cập nhật dữ liệu đồ thị |
+| Sự kiện kết bạn / hủy bạn | (chốt thêm ở bước 1) Gửi sang qua message queue, giao ít nhất một lần: một sự kiện có thể tới nhiều lần. Không đảm bảo thứ tự giao |
 
 **Ngoài phạm vi:** gợi ý kết bạn, danh sách bạn chung, cài đặt quyền riêng tư (ẩn danh sách bạn), quản lý hồ sơ user, đăng nhập và xác thực, analytics.
 
@@ -91,4 +92,71 @@ Con số thô ở trên vừa RAM một máy lớn. Đề vẫn giả định đ
 
 ## 3. Thiết kế (ứng viên trình bày)
 
-(ghi theo từng bước trong bảng tiến độ)
+### 3.1. Bước 1 (A6): Quan hệ giữa user
+
+**Ý tưởng ban đầu của ứng viên:**
+
+- Lưu vào NoSQL dạng key-value. Key là `(user_id, username)`, value là danh sách bạn của `user_id`.
+- Truy vấn chính (lấy danh sách bạn của một user): O(1).
+- User có tối đa 5.000 bạn, nên danh sách có tối đa 5.000 phần tử.
+- Kết bạn / hủy bạn do service khác gửi sang: tìm theo hai `user_id` rồi thêm hoặc xóa phần tử tương ứng trong danh sách.
+
+**Câu hỏi của interviewer, vòng 1:**
+
+1. Khi duyệt đồ thị, từ một danh sách bạn bạn chỉ có các `user_id`. Với key là `(user_id, username)`, làm sao lấy danh sách bạn của một `user_id`? Mỗi phần tử trong danh sách chứa gì?
+2. "O(1)" ở đây tính cái gì? Lấy danh sách của user có 50 bạn và của user có 5.000 bạn có cùng chi phí không? Thêm, xóa một phần tử thì độ phức tạp là bao nhiêu? Mỗi value lớn tối đa bao nhiêu byte?
+3. Một lần kết bạn giữa A và B thay đổi những gì trong kho lưu trữ? Nếu bước sửa của A thành công còn bước sửa của B thất bại thì sao?
+4. Hai thay đổi cùng lúc trên danh sách của cùng một user (ví dụ A kết bạn với B và với C gần như đồng thời) thì có mất cập nhật nào không?
+5. Service khác có thể gửi lặp lại hoặc gửi sai thứ tự một sự kiện (ví dụ "hủy bạn" tới trước "kết bạn"). Kết quả có còn đúng không?
+6. Tiêu chí "xử lý user có rất nhiều bạn": giới hạn 5.000 phần tử đã đủ chưa, hay còn vấn đề gì với user có 1.000 đến 5.000 bạn?
+
+**Trả lời của ứng viên, vòng 1:**
+
+1. Giữ key `(user_id, username)` để không phải thêm một map `user_id -> username`.
+2. "O(1)" nghĩa là chỉ cần đọc ra set có sẵn. Đổi value từ list sang set để kiểm tra tồn tại dễ hơn.
+3. Khi A kết bạn với B: thêm B vào set bạn của A và thêm A vào set bạn của B. Hai việc này phải cùng thành công hoặc cùng không: dùng Redis lock hoặc Lua script.
+4. Giống câu 3: dùng Redis lock để tách hai lần ghi. Lock chậm, nên có thể chuyển sang ConcurrentHashSet.
+5. Sự kiện sai thứ tự (hủy bạn tới trước kết bạn) và sự kiện lặp: kiểm tra phần tử có tồn tại trong set hay không rồi mới xử lý.
+6. (chưa trả lời)
+
+**Nhận xét và câu hỏi của interviewer, vòng 2:**
+
+1. **Key:** Set bạn của A chứa gì: chỉ `user_id`, hay cả `(user_id, username)`?
+   - Nếu chỉ chứa `user_id`: khi duyệt sang bạn của bạn, bạn ghép key `(user_id, username)` thế nào khi chưa biết `username`?
+   - Nếu chứa cả `username`: user đổi tên thì phải sửa những gì, và sửa bao nhiêu chỗ?
+2. **Độ phức tạp:** Câu trả lời mới tính số lần tra key. Số byte phải đọc và truyền về khi lấy set của user 50 bạn so với user 5.000 bạn là bao nhiêu? Thêm và xóa một phần tử trong set có độ phức tạp bao nhiêu?
+3. **Nơi lưu:** Ý tưởng ban đầu là "NoSQL key-value", giờ là Redis. Redis là nơi lưu chính hay chỉ là bản sao? (Độ bền khi máy chết để sang bước 7, D3.)
+4. **Tính nguyên tử:** Lua script và lock trên một instance Redis hoạt động được khi set của A và set của B nằm trên cùng một máy. Đến bước 3 (chia dữ liệu), hai set này có thể nằm trên hai máy khác nhau. Khi đó cách này còn dùng được không? (Có thể trả lời đầy đủ ở bước 3.) Ngoài ra, yêu cầu nào trong đề buộc hai thao tác phải nguyên tử?
+5. **Ghi đồng thời:** Hãy mô tả chuỗi thao tác chính xác khi thêm B vào set của A. Đó là đọc, sửa rồi ghi lại, hay chỉ một lệnh? Race xảy ra ở đâu? ConcurrentHashSet nằm ở đâu: trong process của service hay trong kho lưu trữ? Nếu chạy nhiều instance service thì sao?
+6. **Sai thứ tự, phản ví dụ:** Thực tế A kết bạn với B lúc t1, rồi hủy bạn lúc t2. Hệ thống nhận "hủy bạn" trước: B không có trong set nên bỏ qua. Sau đó nhận "kết bạn": B chưa có nên thêm vào. Kết quả cuối cùng là A và B vẫn là bạn, sai so với thực tế. Cách kiểm tra tồn tại xử lý được sự kiện lặp, nhưng chưa xử lý được sai thứ tự. Bạn sửa thế nào?
+7. **User nhiều bạn:** Câu 6 vòng 1 vẫn còn mở.
+
+**Trả lời của ứng viên, vòng 2:**
+
+1. Ý tưởng ban đầu: mỗi phần tử chứa `(user_id, username)`, tiện trả luôn danh sách bạn kèm tên, nhưng cập nhật thông tin một user phải sửa nhiều chỗ. **Quyết định:** key chỉ là `user_id`, set chỉ chứa `user_id`. Thêm một map `user_id -> username` để lấy tên sau khi đã có `user_id`.
+2. Set chỉ chứa `user_id`, mỗi `user_id` 4 byte: 50 bạn là 200 B, 5.000 bạn là 20 KB. Dùng hash set nên thêm, xóa một phần tử là O(1).
+3. Trung bình 200 B mỗi set, 100 triệu user là 20 GB. Tùy yêu cầu p99 latency mà lưu vào Redis hoặc một NoSQL key-value trên đĩa như DynamoDB.
+4. Yêu cầu quan hệ hai chiều: chỉ thêm được vào set của A mà không thêm được vào set của B thì thành quan hệ một chiều, sai yêu cầu. Vì thay đổi chỉ cần phản ánh trong 10 phút, chuyển sang CDC: thêm B vào set của A thành công thì bắn một sự kiện để job nền thêm A vào set của B. Không cần Redis lock hay Lua script.
+5. Dùng set nên ghi thẳng vào set, không cần kiểm tra tồn tại trước: phần tử đã có thì set không thêm nữa. Xóa cũng idempotent.
+6. Chưa hình dung ra tình huống nào xảy ra sai thứ tự.
+7. Chưa hiểu câu hỏi "giới hạn 5.000 bạn đã đủ chưa".
+
+**Nhận xét và câu hỏi của interviewer, vòng 3 (chờ ứng viên trả lời):**
+
+Đã chốt: key `user_id`, set chứa `user_id`, map riêng `user_id -> username` (câu 1). Thêm, xóa O(1) và lệnh thêm, xóa trên set là idempotent, không cần đọc, sửa, ghi lại nên không có race (câu 2, câu 5).
+
+1. **Số học:** `long` là 8 byte; 4 byte là `int` (32 bit, đủ cho 100 triệu ID). Với 4 byte: 200 B, 20 KB, 20 GB như bạn tính. Với 8 byte: 400 B, 40 KB, 40 GB (con số ở mục 2). Bạn chọn kiểu nào? 20 GB là dữ liệu thô. Khi lưu thành set trong Redis hay DynamoDB, mỗi phần tử tốn thêm bao nhiêu?
+2. **Redis hay DynamoDB:** Bạn cần biết thêm con số nào để chọn? Có thể chốt sau khi có số lần đọc set trong một lần tìm (bước 2 và bước 4).
+3. **CDC:** "Bắn một sự kiện" do ai làm? Nếu service ghi xong set của A rồi mới gửi sự kiện, process chết giữa hai việc đó thì sao? Job nền thêm A vào set của B thất bại thì sao? Trong khoảng thời gian set của A đã có B mà set của B chưa có A, kết quả tìm có bị ảnh hưởng không?
+4. **Sai thứ tự xảy ra khi nào:** Interviewer chốt thêm: sự kiện kết bạn, hủy bạn được gửi qua message queue, giao ít nhất một lần, không đảm bảo thứ tự (đã thêm vào mục 1). Một vài tình huống:
+   - Consumer xử lý "kết bạn" bị timeout nên sự kiện được retry. Trong lúc chờ retry, "hủy bạn" của cùng cặp đã được xử lý. Lần retry "kết bạn" tới sau.
+   - Hai sự kiện của cùng một cặp nằm ở hai partition khác nhau, hoặc do hai consumer khác nhau xử lý.
+   - Trong chính thiết kế CDC của bạn: sự kiện "thêm A vào set của B" xếp hàng chờ job nền, trong khi "hủy bạn" giữa A và B tới và được xử lý trước.
+   - Hành vi người dùng: bấm kết bạn rồi hủy ngay trong vài giây, hoặc kết bạn, hủy rồi kết bạn lại.
+
+   Với phản ví dụ ở vòng 2 (hủy bạn tới trước kết bạn), set cuối cùng phải đúng với thực tế. Bạn làm thế nào?
+5. **User nhiều bạn, nói rõ câu hỏi:** Tiêu chí của bước này là "khi số quan hệ của một user rất lớn, truy vấn có còn chạy nhanh không". Giới hạn 5.000 chỉ chặn trường hợp xấu nhất; câu hỏi là với cách lưu của bạn, khoảng 1% user có 1.000 đến 5.000 bạn có gây vấn đề gì không. Có thể xét:
+   - Đọc set của một user như vậy tốn bao nhiêu, so với p99 1 giây?
+   - Set của những user này có bị đọc thường xuyên hơn set của user trung bình không? Vì sao?
+
+   Trả lời "không có vấn đề vì ..." kèm con số cũng được.

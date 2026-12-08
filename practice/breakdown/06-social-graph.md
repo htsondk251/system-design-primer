@@ -26,6 +26,7 @@ Bản đang luyện nằm ở [practice/social_graph.md](../social_graph.md).
 | Kết quả tìm | **Một** đường ngắn nhất bất kỳ, dạng danh sách user từ người tìm tới người được tìm; mỗi phần tử gồm `user_id` và tên |
 | Không có đường nối | Trả về "không có đường nối" |
 | Kết bạn, hủy bạn | Do service khác xử lý. Hệ thống này nhận các thay đổi đó để cập nhật đồ thị |
+| Sự kiện kết bạn, hủy bạn | Gửi sang qua message queue, giao ít nhất một lần (có thể lặp), không đảm bảo thứ tự |
 | Ngoài phạm vi | Gợi ý kết bạn, danh sách bạn chung, quyền riêng tư, quản lý hồ sơ, đăng nhập, analytics |
 | Latency tìm đường | p99 dưới 1 giây, tính phía server |
 | Tính sẵn sàng | 99,9% |

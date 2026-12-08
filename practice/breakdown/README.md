@@ -11,10 +11,10 @@ Các file chỉ nêu vấn đề và câu hỏi cần trả lời, **không nêu
 ## Cách dùng
 
 1. Chọn một đề trong mục [Danh sách đề](#danh-sách-đề), mở file của đề đó.
-2. Giải từng dòng trong bảng theo thứ tự. Mỗi dòng có mã vấn đề chung hoặc mã vấn đề riêng của đề.
-3. Với dòng có mã chung, đọc mục tương ứng trong danh mục bên dưới để biết câu hỏi cần trả lời, rồi áp ràng buộc riêng của đề.
-4. Khi đạt tiêu chí "xong khi" thì đánh dấu `[x]` và chuyển sang dòng tiếp theo. Không cần làm hết một lượt; có thể dừng sau bất kỳ dòng nào.
-5. Bước cuối của mọi đề là `K4`, ghép các phần đã giải thành thiết kế hoàn chỉnh.
+2. Đọc mục "Yêu cầu và ước lượng đã chốt" của đề. Không giải nhóm K (làm rõ yêu cầu, ước lượng, API và sơ đồ khung, ghép và rà soát): yêu cầu chức năng, phi chức năng và các con số ước lượng đều đã chốt sẵn ở mục này, dùng làm đầu vào cho mọi bước sau.
+3. Giải từng dòng trong bảng theo thứ tự. Mỗi dòng có mã vấn đề chung hoặc mã vấn đề riêng của đề.
+4. Với dòng có mã chung, đọc mục tương ứng trong danh mục bên dưới để biết câu hỏi cần trả lời, rồi áp ràng buộc riêng của đề.
+5. Khi đạt tiêu chí "xong khi" thì đánh dấu `[x]` và chuyển sang dòng tiếp theo. Không cần làm hết một lượt; có thể dừng sau bất kỳ dòng nào.
 
 Giải một vấn đề chung ở đề thứ hai sẽ nhanh hơn ở đề đầu tiên. Ràng buộc thường khác nhau giữa các đề, nên đáp án cũng có thể khác. So sánh các đáp án đó là một phần của việc học.
 
@@ -24,7 +24,7 @@ Thứ tự gợi ý được sắp để mỗi đề mới chỉ giới thiệu 
 
 | Thứ tự | Đề | File | Vấn đề chung mới so với các đề trước |
 |---|---|---|---|
-| 1 | Pastebin / Bit.ly | [01-pastebin.md](01-pastebin.md) | K1–K4, A1–A5, B1, C4, D2, D3, D4 |
+| 1 | Pastebin / Bit.ly | [01-pastebin.md](01-pastebin.md) | A1–A5, B1, C4, D2, D3, D4 |
 | 2 | Key-value cache cho kết quả query | [02-query-cache.md](02-query-cache.md) | B2 |
 | 3 | Scale lên hàng triệu user (AWS) | [03-scaling-aws.md](03-scaling-aws.md) | D1, D5, C1, C2 (và các giai đoạn G0–G5) |
 | 4 | Sales rank theo danh mục (Amazon) | [04-sales-rank.md](04-sales-rank.md) | C3, C5 |
@@ -41,10 +41,6 @@ Pastebin và Twitter đã được luyện trong `practice/pastebin.md` và `pra
 
 | Mã | Vấn đề | Pastebin | Query cache | Scaling AWS | Sales rank | Twitter | Social graph | Mint | Web crawler |
 |---|---|---|---|---|---|---|---|---|---|
-| K1 | Làm rõ yêu cầu và phạm vi | ● | ● | ● | ● | ● | ● | ● | ● |
-| K2 | Ước lượng quy mô | ● | ● | ● | ● | ● | ● | ● | ● |
-| K3 | API và sơ đồ khung | ● | ● | ● | ● | ● | ● | ● | ● |
-| K4 | Ghép và rà soát | ● | ● | ● | ● | ● | ● | ● | ● |
 | A1 | Sinh ID duy nhất | ● | | | | ● | |  | ○ |
 | A2 | Kho lưu trữ, schema và index | ● | | ● | ● | ● |  | ● | ● |
 | A3 | Lưu nội dung kích thước lớn | ● | | ○ | | ● | | | ● |
@@ -77,49 +73,9 @@ Pastebin và Twitter đã được luyện trong `practice/pastebin.md` và `pra
 
 Mỗi vấn đề gồm: mô tả, các câu hỏi phải trả lời, tiêu chí "xong khi" và các đề có vấn đề đó. Các câu hỏi chỉ giúp xác định phạm vi, không phải gợi ý đáp án.
 
-### Nhóm K: khung bài (đề nào cũng có)
+### Nhóm K: khung bài (bỏ qua)
 
-#### K1. Làm rõ yêu cầu và phạm vi
-
-Chốt hệ thống phải làm gì, không làm gì, và tốt đến mức nào.
-
-- Ai dùng hệ thống, và họ làm những thao tác nào?
-- Thao tác nào nằm ngoài phạm vi?
-- Yêu cầu phi chức năng: latency (p99, đo ở đâu), tính sẵn sàng, tính nhất quán, thời gian lưu dữ liệu.
-- Tỷ lệ đọc/ghi là bao nhiêu? Lưu lượng có đều không, có giờ cao điểm không?
-
-**Xong khi:** có danh sách chức năng, danh sách ngoài phạm vi, và bảng yêu cầu phi chức năng có số cụ thể.
-
-#### K2. Ước lượng quy mô
-
-Chuyển yêu cầu thành con số để làm căn cứ cho các quyết định sau.
-
-- Lượt đọc/s và ghi/s, cả trung bình lẫn cao điểm.
-- Kích thước một bản ghi. Dung lượng mỗi tháng và sau 3 năm.
-- Băng thông vào/ra, nếu nội dung lớn.
-- Dữ liệu "nóng" cần giữ trong bộ nhớ là bao nhiêu, nếu có.
-
-**Xong khi:** có bảng ước lượng ghi rõ cách tính, và chỉ ra được con số nào sẽ chi phối thiết kế.
-
-#### K3. API và sơ đồ khung
-
-Liệt kê API và vẽ các khối lớn. Chưa đi sâu vào khối nào.
-
-- Mỗi chức năng ứng với API nào: method, tham số, dữ liệu trả về.
-- Request đi qua những khối nào, và dữ liệu nằm ở đâu?
-
-**Xong khi:** có danh sách API và một sơ đồ khoảng 5–8 khối, đi qua được hết các chức năng ở K1. Các điểm chưa rõ được ghi lại để giải ở những bước sau.
-
-#### K4. Ghép và rà soát
-
-Ghép các phần đã giải thành một thiết kế hoàn chỉnh.
-
-- Vẽ lại sơ đồ đầy đủ.
-- Đi lại từng luồng chính bằng một ví dụ cụ thể.
-- Đối chiếu với K1 và K2: yêu cầu nào chưa được đáp ứng, con số nào không khớp?
-- Liệt kê 3–5 trade-off chính và lý do chọn.
-
-**Xong khi:** mỗi yêu cầu ở K1 chỉ ra được phần nào của thiết kế đáp ứng nó.
+Không giải nhóm này: K1 (làm rõ yêu cầu), K2 (ước lượng), K3 (API và sơ đồ khung), K4 (ghép và rà soát). Mỗi file đề có mục "Yêu cầu và ước lượng đã chốt" ghi sẵn yêu cầu chức năng, ngoài phạm vi, yêu cầu phi chức năng (latency, tính sẵn sàng, tính nhất quán, cao điểm) và bảng ước lượng kèm cách tính. Các vấn đề bên dưới gọi chung phần này là **yêu cầu đã chốt** và **số liệu ước lượng**.
 
 ### Nhóm A: dữ liệu và lưu trữ
 
@@ -128,7 +84,7 @@ Ghép các phần đã giải thành một thiết kế hoàn chỉnh.
 Mỗi đối tượng mới (paste, tweet, giao dịch, …) cần một ID không trùng.
 
 - ID cần tính chất gì: độ dài, có cho người đọc thấy không, có được đoán ra không, có cần sắp theo thời gian không?
-- Không gian ID có đủ cho số đối tượng sau 3 năm không? Dựa vào số liệu ở K2.
+- Không gian ID có đủ cho số đối tượng sau 3 năm không? Dựa vào số liệu ước lượng.
 - ID được sinh ở đâu? Nhiều máy cùng sinh thì có phải phối hợp với nhau không?
 - Nếu trùng ID thì phát hiện và xử lý thế nào? Nếu thành phần sinh ID chết thì sao?
 
@@ -166,7 +122,7 @@ Nội dung như text dài, ảnh hay trang web lớn hơn nhiều so với metad
 
 Dữ liệu hoặc tải vượt quá sức một máy.
 
-- Có thực sự cần chia không? Chứng minh bằng số liệu từ K2.
+- Có thực sự cần chia không? Chứng minh bằng số liệu ước lượng.
 - Chia theo khóa nào? Các truy vấn chính có phải đọc nhiều phần không?
 - Có phần nào nhận tải lệch hẳn so với phần còn lại không, chẳng hạn một user hay một key rất nóng?
 - Khi thêm hoặc bớt máy, bao nhiêu dữ liệu phải di chuyển?
@@ -416,11 +372,11 @@ Ngăn user hoặc bot làm quá tải hệ thống, và bảo vệ dữ liệu n
 
 Biết hệ thống đang khỏe hay yếu ở đâu trước khi user phàn nàn.
 
-- Cần theo dõi những chỉ số nào để biết các yêu cầu ở K1 có được đáp ứng không?
+- Cần theo dõi những chỉ số nào để biết các yêu cầu đã chốt có được đáp ứng không?
 - Khi latency tăng, làm sao tìm ra thành phần gây chậm?
 - Ngưỡng nào thì cảnh báo?
 
-**Xong khi:** có danh sách chỉ số gắn với từng yêu cầu ở K1, cách tìm nút cổ chai, và ngưỡng cảnh báo.
+**Xong khi:** có danh sách chỉ số gắn với từng yêu cầu đã chốt, cách tìm nút cổ chai, và ngưỡng cảnh báo.
 
 **Xuất hiện ở:** Scaling AWS (lõi), phần "Ongoing" của mọi đề.
 

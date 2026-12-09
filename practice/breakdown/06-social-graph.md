@@ -32,7 +32,7 @@ Bản đang luyện nằm ở [practice/social_graph.md](../social_graph.md).
 | Tính sẵn sàng | 99,9% |
 | Cao điểm | Gấp 3 lần trung bình |
 | Số bạn tối đa | 5.000 mỗi user |
-| Độ mới | Kết bạn, hủy bạn phản ánh vào kết quả tìm trong vòng tối đa 10 phút (eventual consistency) |
+| Độ mới | Kết bạn, hủy bạn phản ánh vào kết quả tìm trong vòng tối đa 10 phút (eventual consistency), như nhau cho cả hai phía |
 
 **Số liệu quan sát về dữ liệu và lưu lượng**
 

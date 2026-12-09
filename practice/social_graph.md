@@ -1,6 +1,6 @@
 # Mô phỏng phỏng vấn: Thiết kế cấu trúc dữ liệu cho mạng xã hội
 
-**Trạng thái:** đã giao đề bài. Bỏ qua cả nhóm K (làm rõ yêu cầu, ước lượng, API và sơ đồ khung, ghép và rà soát): interviewer chốt sẵn yêu cầu (mục 1) và ước lượng (mục 2). Đang ở bước 1 (A6, quan hệ giữa user): đã qua hai vòng hỏi sâu, đang chờ ứng viên trả lời vòng 3 (mục 3.1). Chưa xem lời giải trong `solutions/system_design/social_graph/README.md` (xem sau khi tự thiết kế xong).
+**Trạng thái:** đã giao đề bài. Bỏ qua cả nhóm K (làm rõ yêu cầu, ước lượng, API và sơ đồ khung, ghép và rà soát): interviewer chốt sẵn yêu cầu (mục 1) và ước lượng (mục 2). Đang ở bước 1 (A6, quan hệ giữa user): đã qua ba vòng hỏi sâu, đang chờ ứng viên trả lời vòng 4 (mục 3.1). Chưa xem lời giải trong `solutions/system_design/social_graph/README.md` (xem sau khi tự thiết kế xong).
 
 Bài này giải theo các vấn đề nhỏ trong [breakdown/06-social-graph.md](breakdown/06-social-graph.md). Câu hỏi và tiêu chí "xong khi" của mỗi mã chung (A, B, D) nằm trong [breakdown/README.md](breakdown/README.md#danh-mục-vấn-đề-chung).
 
@@ -64,7 +64,7 @@ Bài này giải theo các vấn đề nhỏ trong [breakdown/06-social-graph.md
 | Giờ cao điểm | Khoảng 3 lần trung bình. Tính tròn 30 ngày/tháng |
 | Số bạn tối đa mỗi user | 5.000 |
 | Kết bạn / hủy bạn | Khoảng 10 triệu lượt/ngày |
-| Độ mới | Kết bạn / hủy bạn được phản ánh vào kết quả tìm trong vòng tối đa 10 phút |
+| Độ mới | Kết bạn / hủy bạn được phản ánh vào kết quả tìm trong vòng tối đa 10 phút. (chốt thêm ở bước 1) Áp dụng như nhau cho cả hai phía và cho cả kết bạn lẫn hủy bạn: không có yêu cầu người chủ động hủy bạn phải thấy ngay |
 | Tính nhất quán | Eventual consistency, trong giới hạn độ mới ở trên |
 
 **Số liệu quan sát về dữ liệu và lưu lượng:**
@@ -141,7 +141,7 @@ Con số thô ở trên vừa RAM một máy lớn. Đề vẫn giả định đ
 6. Chưa hình dung ra tình huống nào xảy ra sai thứ tự.
 7. Chưa hiểu câu hỏi "giới hạn 5.000 bạn đã đủ chưa".
 
-**Nhận xét và câu hỏi của interviewer, vòng 3 (chờ ứng viên trả lời):**
+**Nhận xét và câu hỏi của interviewer, vòng 3:**
 
 Đã chốt: key `user_id`, set chứa `user_id`, map riêng `user_id -> username` (câu 1). Thêm, xóa O(1) và lệnh thêm, xóa trên set là idempotent, không cần đọc, sửa, ghi lại nên không có race (câu 2, câu 5).
 
@@ -160,3 +160,38 @@ Con số thô ở trên vừa RAM một máy lớn. Đề vẫn giả định đ
    - Set của những user này có bị đọc thường xuyên hơn set của user trung bình không? Vì sao?
 
    Trả lời "không có vấn đề vì ..." kèm con số cũng được.
+
+**Trả lời của ứng viên, vòng 3:**
+
+1. (chưa trả lời)
+2. (để sau, khi có số lần đọc set ở bước 2 và bước 4)
+3. - **Kết bạn:** hai phía phải thấy như nhau. Bỏ cách "ghi set của A rồi bắn sự kiện". Dùng một sự kiện kết bạn, hai consumer cùng xử lý: một consumer thêm B vào set của A, consumer kia thêm A vào set của B.
+   - **Hủy bạn:** người chủ động hủy bắt buộc phải thấy, người còn lại không bắt buộc. Xử lý lần lượt: xóa khỏi set của người chủ động trước, sau đó mới xóa khỏi set của người còn lại. (Ứng viên viết "thêm vào set", hiểu là xóa khỏi set.)
+   - Với cách lưu hiện tại, không phân biệt được một cặp lệch đang thêm dở hay đang xóa dở. **Quy tắc:** A và B chỉ là bạn khi set của A có B **và** set của B có A. Nếu lệch (một set có, một set không) thì không coi là bạn: đang thêm dở thì chưa là bạn, đang xóa dở thì coi như đã xóa xong.
+4. Thêm timestamp vào sự kiện để biết sự kiện nào xảy ra trước, sự kiện nào xảy ra sau. Nếu đã xử lý sự kiện xảy ra sau thì khi gặp sự kiện xảy ra trước sẽ bỏ qua.
+5. - Thực tế thêm một bạn vào set phải đọc toàn bộ set để so sánh, nên là O(n), không phải O(1).
+   - Set của user có nhiều bạn bị đọc thường xuyên hơn, vì khi tìm đường thường sẽ đi qua họ.
+
+**Nhận xét và câu hỏi của interviewer, vòng 4 (chờ ứng viên trả lời):**
+
+Làm rõ yêu cầu: đề không yêu cầu người chủ động hủy bạn phải thấy ngay. Cả kết bạn lẫn hủy bạn, cho cả hai phía, chỉ cần phản ánh trong 10 phút (đã thêm vào mục 1).
+
+Đã chốt: một sự kiện kết bạn, mỗi phía một consumer ghi vào set của phía đó. Quy tắc: A và B chỉ là bạn khi hai set đều chứa nhau, cặp lệch không coi là bạn. Set của user nhiều bạn bị đọc thường xuyên hơn vì nhiều đường đi qua họ.
+
+1. **Số học (vòng 3, câu 1) vẫn mở:** `int` hay `long`? Khi lưu thành set, mỗi phần tử tốn thêm bao nhiêu?
+2. **Quy tắc "hai set đều chứa nhau":**
+   - Khi duyệt đồ thị, từ set của X bạn thấy Y. Làm sao biết cạnh X–Y có bị lệch không? Phải đọc thêm gì, và mỗi lần tìm phải đọc thêm bao nhiêu lần? (Con số cụ thể có thể đặt ở bước 2 và bước 4, nhưng ghi nhận chi phí này ở đây.)
+   - Với quy tắc này, khi hủy bạn, thứ tự "xóa phía người chủ động trước" có còn cần không?
+   - Message queue giao một sự kiện cho hai consumer bằng cách nào? Consumer phía A xử lý xong và xác nhận, còn consumer phía B chưa xong thì queue có giao lại cho phía B không?
+   - Consumer phía B lỗi lặp lại, không ghi được: cặp lệch mãi, A và B không bao giờ là bạn dù thực tế là bạn. Bạn phát hiện và xử lý thế nào? Yêu cầu 10 phút có bị vi phạm không?
+3. **Timestamp:**
+   - Timestamp do ai gán, theo đồng hồ của máy nào? Hai sự kiện của cùng một cặp do hai máy khác nhau tạo ra, đồng hồ hai máy lệch nhau thì sao?
+   - Thông tin "đã xử lý sự kiện xảy ra sau" lưu ở đâu? Set hiện chỉ chứa `user_id`. Chạy lại phản ví dụ vòng 2: "hủy bạn" (t2) tới trước, set của A không có B nên không có gì để xóa. Sau đó "kết bạn" (t1) tới: dựa vào đâu để biết đã có một sự kiện t2 > t1?
+   - Kết bạn, hủy bạn, rồi kết bạn lại (t1 < t2 < t3), ba sự kiện tới theo thứ tự t3, t1, t2. Set cuối cùng có đúng không?
+   - Chuỗi thao tác bây giờ là: đọc timestamp đã lưu, so sánh, rồi ghi. Hai sự kiện của cùng một cặp được xử lý cùng lúc trên cùng một set thì sao? (Vòng 2, câu 5 không có race vì chỉ có một lệnh ghi.)
+   - Lưu thêm timestamp thì dung lượng ở mục 2 thay đổi thế nào?
+4. **O(1) hay O(n):** Hash set kiểm tra tồn tại và thêm phần tử trong O(1) trung bình, không so sánh lần lượt từng phần tử; đó là lý do đổi từ list sang set ở vòng 1. Hãy tách hai thứ: số phép so sánh, và số byte kho lưu trữ phải đọc, ghi. Kho bạn chọn, khi thêm một phần tử vào value, chỉ ghi phần tử đó hay đọc rồi ghi lại toàn bộ value? Với set 5.000 phần tử, một lần kết bạn tốn bao nhiêu byte?
+5. **User nhiều bạn, cần con số:**
+   - Đọc set của user 5.000 bạn tốn bao nhiêu byte và bao nhiêu thời gian, nếu đọc từ RAM, qua mạng, hoặc từ đĩa? So với p99 1 giây thì sao?
+   - "Đọc thường xuyên hơn" là bao nhiêu? Một lần tìm có khả năng đọc set của bao nhiêu user như vậy?
+   - Kết luận: cách lưu hiện tại có vấn đề với nhóm user này hay không?

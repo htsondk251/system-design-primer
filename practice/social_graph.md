@@ -1,21 +1,8 @@
 # Mô phỏng phỏng vấn: Thiết kế cấu trúc dữ liệu cho mạng xã hội
 
-**Trạng thái:** đã giao đề bài. Bỏ qua cả nhóm K (làm rõ yêu cầu, ước lượng, API và sơ đồ khung, ghép và rà soát): interviewer chốt sẵn yêu cầu (mục 1) và ước lượng (mục 2). Đang ở bước 1 (A6, quan hệ giữa user): đã qua ba vòng hỏi sâu, đang chờ ứng viên trả lời vòng 4 (mục 3.1). Chưa xem lời giải trong `solutions/system_design/social_graph/README.md` (xem sau khi tự thiết kế xong).
+**Trạng thái:** đã giao đề bài. Bỏ qua cả nhóm K (làm rõ yêu cầu, ước lượng, API và sơ đồ khung, ghép và rà soát): interviewer chốt sẵn yêu cầu (mục 1) và ước lượng (mục 2). Không chia bài thành các vấn đề nhỏ: thiết kế được xét trọn vẹn theo toàn bộ yêu cầu trong mỗi lần. Hiện đang ở vòng hỏi sâu thứ 4 về cách lưu quan hệ giữa user (mục 3.1), chờ ứng viên trả lời. Chưa xem lời giải trong `solutions/system_design/social_graph/README.md` (xem sau khi tự thiết kế xong).
 
-Bài này giải theo các vấn đề nhỏ trong [breakdown/06-social-graph.md](breakdown/06-social-graph.md). Câu hỏi và tiêu chí "xong khi" của mỗi mã chung (A, B, D) nằm trong [breakdown/README.md](breakdown/README.md#danh-mục-vấn-đề-chung).
-
-## Tiến độ
-
-| Xong | # | Mã | Vấn đề | Mục ghi chép |
-|---|---|---|---|---|
-| [ ] | 1 | A6 | Quan hệ giữa user | [3](#3-thiết-kế-ứng-viên-trình-bày) |
-| [ ] | 2 | S1 | Đường ngắn nhất trên một máy | |
-| [ ] | 3 | A4 | Chia dữ liệu | |
-| [ ] | 4 | S2 | Đường ngắn nhất khi đồ thị nằm trên nhiều máy (lõi) | |
-| [ ] | 5 | B1 | Đường đọc nóng | |
-| [ ] | 6 | B2 | Bộ nhớ có hạn (phụ) | |
-| [ ] | 7 | D3 | Sẵn sàng cao | |
-| [ ] | 8 | D5 | Giám sát (phụ) | |
+Tài liệu [breakdown/06-social-graph.md](breakdown/06-social-graph.md) và [breakdown/README.md](breakdown/README.md) chỉ giữ để tham khảo, không dùng để chia bước hay theo dõi tiến độ.
 
 ## 1. Yêu cầu
 
@@ -92,7 +79,7 @@ Con số thô ở trên vừa RAM một máy lớn. Đề vẫn giả định đ
 
 ## 3. Thiết kế (ứng viên trình bày)
 
-### 3.1. Bước 1 (A6): Quan hệ giữa user
+### 3.1. Quan hệ giữa user (cách lưu danh sách bạn)
 
 **Ý tưởng ban đầu của ứng viên:**
 

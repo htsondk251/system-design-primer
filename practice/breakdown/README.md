@@ -1,5 +1,7 @@
 # Tách đề thiết kế hệ thống thành các vấn đề nhỏ
 
+> **Chỉ để tham khảo.** Các bài luyện (`practice/*.md`) không còn chia theo vấn đề nhỏ hay theo dõi tiến độ theo mã ở đây: mỗi lần xét trọn toàn bộ yêu cầu của đề.
+
 ## Mục đích
 
 Mỗi đề thiết kế trọn một hệ thống được tách thành nhiều vấn đề nhỏ để giải lần lượt. Mỗi vấn đề nên giải xong trong khoảng 20–40 phút và có tiêu chí "xong khi" rõ ràng, để biết lúc nào dừng.
